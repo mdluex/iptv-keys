@@ -43,8 +43,8 @@ def quran_token():
     last = None
     for env in order:
         auth, api = ENVS[env]
-        for scope in ("content", "content.quran.read content.tafsirs.read content.audio.read content.resources.read",
-                      "content.quran.read content.tafsirs.read", "content.quran.read", "openid", ""):
+        for scope in ("content.quran.read content.tafsirs.read content.audio.read", "content.quran.read content.tafsirs.read", "content",
+                      "content.quran.read", ""):
             form = {"grant_type": "client_credentials"}
             if scope: form["scope"] = scope
             try:
