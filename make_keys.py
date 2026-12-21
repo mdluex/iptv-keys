@@ -45,9 +45,26 @@ def quran_token():
         raise RuntimeError("the content API did not answer as expected")
     return {"token": token, "clientId": cid, "exp": int(time.time()) + int(t.get("expires_in", 3600)) - 30, "api": api}
 
+# The file is not published as readable text: it is scrambled (a stream cipher keyed by a phrase the app also has and
+# a fresh random salt each time), so opening the link shows nothing usable. This keeps the keys away from anyone who
+# only has the link; it is not a vault: the phrase is in the app, which is public. What really protects the Quran
+# Foundation account is that its client secret is never in this file at all.
+PHRASE = "mdx-iptv/keys/v2:7f3c9a1e5b2d4860"
+def scramble(data, salt):
+    key = (PHRASE + salt).encode()
+    S = list(range(256)); j = 0
+    for i in range(256):
+        j = (j + S[i] + key[i % len(key)]) & 255; S[i], S[j] = S[j], S[i]
+    i = j = 0; out = bytearray()
+    for n in range(768 + len(data)):
+        i = (i + 1) & 255; j = (j + S[i]) & 255; S[i], S[j] = S[j], S[i]
+        if n >= 768: out.append(data[n - 768] ^ S[(S[i] + S[j]) & 255])
+    return bytes(out)
 old = {}
 try:
-    if OLD: old = json.load(open(OLD, encoding="utf-8"))
+    if OLD:
+        old = json.load(open(OLD, encoding="utf-8"))
+        if old.get("v") == 2: old = json.loads(scramble(base64.b64decode(old["d"]), old["s"]).decode())
 except Exception:
     old = {}
 
@@ -64,6 +81,9 @@ except Exception as e:
     if qf: print("kept the last token, still valid for %d s" % (qf["exp"] - time.time()))
 if qf: keys["qf"] = qf
 
+plain = json.dumps(keys, separators=(",", ":")).encode()
+salt = base64.b64encode(os.urandom(12)).decode()
 os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
-json.dump(keys, open(OUT, "w", encoding="utf-8"), separators=(",", ":"))
+json.dump({"v": 2, "s": salt, "d": base64.b64encode(scramble(plain, salt)).decode()}, open(OUT, "w", encoding="utf-8"), separators=(",", ":"))
+json.dump(keys, open(OUT + ".plain", "w", encoding="utf-8"), separators=(",", ":"))   # for the next run only, never published
 print("published:", ", ".join(k for k in keys if k not in ("v", "made")) or "nothing yet")

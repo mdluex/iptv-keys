@@ -30,6 +30,8 @@ jobs:
       - name: Publish
         run: |
           python3 -c "import json;json.load(open('out/keys.json'))"
+          rm -f out/keys.json.plain
+          printf 'User-agent: *\nDisallow: /\n' > out/robots.txt
           cp site/index.html out/index.html
           touch out/.nojekyll
           cd out

@@ -7,6 +7,8 @@ Gives the Mdluex IPTV app the keys it needs, without any secret being written in
 - Every 20 minutes the `keys` workflow asks Quran Foundation for a fresh access token (it lasts an hour), checks that
   it works, and publishes `keys.json` on the `gh-pages` branch: the TMDB key, the client id and that short-lived
   token. The client secret is never published.
+- `keys.json` is published scrambled, so opening the link shows nothing readable. That keeps casual visitors
+  out; it is not a vault, because the app (which is public) holds the phrase that unscrambles it.
 - The app reads `keys.json`, keeps it on the device, and works without it too (the Quran through Quran.com's public
   API, TMDB with its built-in key). A failed run keeps the last good file.
 
