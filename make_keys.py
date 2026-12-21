@@ -87,6 +87,9 @@ except Exception:
     old = {}
 
 keys = {"v": 1, "made": int(time.time())}
+# the relay that carries "add a playlist from your phone" (not a secret: a repository variable)
+relay = os.environ.get("RELAY_URL", "").strip()
+if relay.startswith("https://"): keys["relay"] = relay
 tmdb = os.environ.get("TMDB_KEY", "").strip()
 if tmdb: keys["tmdb"] = tmdb
 elif old.get("tmdb"): keys["tmdb"] = old["tmdb"]

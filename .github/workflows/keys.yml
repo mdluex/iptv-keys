@@ -26,6 +26,7 @@ jobs:
           QF_CLIENT_SECRET: ${{ secrets.QF_CLIENT_SECRET }}
           QF_ENV: ${{ vars.QF_ENV }}
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
+          RELAY_URL: ${{ vars.RELAY_URL }}
         run: python3 make_keys.py out/keys.json old/keys.json
       - name: Publish
         run: |
