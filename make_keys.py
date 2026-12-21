@@ -1,0 +1,69 @@
+"""Builds keys.json for the Mdluex IPTV app.
+
+The secrets live only in this repository's Actions secrets. What is published:
+  tmdb  the TMDB read key (the same kind of key every TMDB app ships)
+  qf    a short-lived Quran Foundation access token (about one hour, read-only content scope) and the client id.
+        The client secret that makes these tokens is never written anywhere.
+A run that cannot get a new token keeps the last published one while it is still valid, and never publishes a
+broken file: on any doubt the old file stays as it is.
+"""
+import base64, json, os, sys, time, urllib.parse, urllib.request
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else "out/keys.json"
+OLD = sys.argv[2] if len(sys.argv) > 2 else ""
+ENVS = {
+    "production": ("https://oauth2.quran.foundation", "https://apis.quran.foundation/content/api/v4"),
+    "prelive": ("https://prelive-oauth2.quran.foundation", "https://apis-prelive.quran.foundation/content/api/v4"),
+}
+
+def call(url, data=None, headers=None, tries=3):
+    last = None
+    for n in range(tries):
+        try:
+            req = urllib.request.Request(url, data=data, headers=headers or {})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception as e:      # the reason only: never the request, which carries the secret
+            last = type(e).__name__ + " " + str(getattr(e, "code", ""))
+            time.sleep(3 * (n + 1))
+    raise RuntimeError(last)
+
+def quran_token():
+    cid, sec = os.environ.get("QF_CLIENT_ID", "").strip(), os.environ.get("QF_CLIENT_SECRET", "").strip()
+    if not cid or not sec:
+        print("Quran Foundation: no client id / secret set, skipped")
+        return None
+    auth, api = ENVS.get(os.environ.get("QF_ENV", "").strip() or "production", ENVS["production"])
+    basic = base64.b64encode((cid + ":" + sec).encode()).decode()
+    body = urllib.parse.urlencode({"grant_type": "client_credentials", "scope": "content"}).encode()
+    t = call(auth + "/oauth2/token", body, {"Authorization": "Basic " + basic, "Content-Type": "application/x-www-form-urlencoded"})
+    token = t["access_token"]
+    print("::add-mask::" + token)
+    # proof that the token works before anyone is given it
+    ok = call(api + "/chapters/1", None, {"x-auth-token": token, "x-client-id": cid})
+    if not (ok.get("chapter") or {}).get("id") == 1:
+        raise RuntimeError("the content API did not answer as expected")
+    return {"token": token, "clientId": cid, "exp": int(time.time()) + int(t.get("expires_in", 3600)) - 30, "api": api}
+
+old = {}
+try:
+    if OLD: old = json.load(open(OLD, encoding="utf-8"))
+except Exception:
+    old = {}
+
+keys = {"v": 1, "made": int(time.time())}
+tmdb = os.environ.get("TMDB_KEY", "").strip()
+if tmdb: keys["tmdb"] = tmdb
+elif old.get("tmdb"): keys["tmdb"] = old["tmdb"]
+
+try:
+    qf = quran_token()
+except Exception as e:
+    print("Quran Foundation token failed:", e)
+    qf = old.get("qf") if (old.get("qf") or {}).get("exp", 0) > time.time() + 120 else None
+    if qf: print("kept the last token, still valid for %d s" % (qf["exp"] - time.time()))
+if qf: keys["qf"] = qf
+
+os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
+json.dump(keys, open(OUT, "w", encoding="utf-8"), separators=(",", ":"))
+print("published:", ", ".join(k for k in keys if k not in ("v", "made")) or "nothing yet")

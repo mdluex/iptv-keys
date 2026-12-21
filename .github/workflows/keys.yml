@@ -1,0 +1,41 @@
+name: keys
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'    # every 20 minutes: a Quran Foundation token lasts an hour
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: keys
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Last published file
+        run: |
+          mkdir -p old out
+          git fetch --depth=1 origin gh-pages 2>/dev/null && git show FETCH_HEAD:keys.json > old/keys.json 2>/dev/null || true
+      - name: Make keys.json
+        env:
+          QF_CLIENT_ID: ${{ secrets.QF_CLIENT_ID }}
+          QF_CLIENT_SECRET: ${{ secrets.QF_CLIENT_SECRET }}
+          QF_ENV: ${{ vars.QF_ENV }}
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+        run: python3 make_keys.py out/keys.json old/keys.json
+      - name: Publish
+        run: |
+          python3 -c "import json;json.load(open('out/keys.json'))"
+          cp site/index.html out/index.html
+          touch out/.nojekyll
+          cd out
+          git init -q -b gh-pages
+          git config user.name "keys"
+          git config user.email "keys@users.noreply.github.com"
+          git add -A
+          git commit -q -m "keys"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
