@@ -26,6 +26,8 @@ def call(url, data=None, headers=None, tries=3):
                 return json.loads(r.read().decode("utf-8"))
         except Exception as e:      # the reason only: never the request, which carries the secret
             last = type(e).__name__ + " " + str(getattr(e, "code", ""))
+            try: last += " " + e.read().decode("utf-8", "replace")[:300].replace("\n", " ")   # the service's own reason
+            except Exception: pass
             time.sleep(3 * (n + 1))
     raise RuntimeError(last)
 
@@ -41,7 +43,8 @@ def quran_token():
     last = None
     for env in order:
         auth, api = ENVS[env]
-        for scope in ("content", ""):
+        for scope in ("content", "content.quran.read content.tafsirs.read content.audio.read content.resources.read",
+                      "content.quran.read content.tafsirs.read", "content.quran.read", "openid", ""):
             form = {"grant_type": "client_credentials"}
             if scope: form["scope"] = scope
             try:
