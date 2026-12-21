@@ -20,7 +20,8 @@ def call(url, data=None, headers=None, tries=3):
     last = None
     for n in range(tries):
         try:
-            req = urllib.request.Request(url, data=data, headers=headers or {})
+            h = {"User-Agent": "mdluex-iptv-keys/1.0", "Accept": "application/json"}; h.update(headers or {})
+            req = urllib.request.Request(url, data=data, headers=h)
             with urllib.request.urlopen(req, timeout=20) as r:
                 return json.loads(r.read().decode("utf-8"))
         except Exception as e:      # the reason only: never the request, which carries the secret
@@ -33,17 +34,31 @@ def quran_token():
     if not cid or not sec:
         print("Quran Foundation: no client id / secret set, skipped")
         return None
-    auth, api = ENVS.get(os.environ.get("QF_ENV", "").strip() or "production", ENVS["production"])
+    # the client may be a production or a pre-production one: the configured kind first, then the other
+    first = os.environ.get("QF_ENV", "").strip() or "production"
+    order = [first] + [e for e in ENVS if e != first]
     basic = base64.b64encode((cid + ":" + sec).encode()).decode()
-    body = urllib.parse.urlencode({"grant_type": "client_credentials", "scope": "content"}).encode()
-    t = call(auth + "/oauth2/token", body, {"Authorization": "Basic " + basic, "Content-Type": "application/x-www-form-urlencoded"})
-    token = t["access_token"]
-    print("::add-mask::" + token)
-    # proof that the token works before anyone is given it
-    ok = call(api + "/chapters/1", None, {"x-auth-token": token, "x-client-id": cid})
-    if not (ok.get("chapter") or {}).get("id") == 1:
-        raise RuntimeError("the content API did not answer as expected")
-    return {"token": token, "clientId": cid, "exp": int(time.time()) + int(t.get("expires_in", 3600)) - 30, "api": api}
+    last = None
+    for env in order:
+        auth, api = ENVS[env]
+        for scope in ("content", ""):
+            form = {"grant_type": "client_credentials"}
+            if scope: form["scope"] = scope
+            try:
+                t = call(auth + "/oauth2/token", urllib.parse.urlencode(form).encode(),
+                         {"Authorization": "Basic " + basic, "Content-Type": "application/x-www-form-urlencoded"}, tries=1)
+            except Exception as e:
+                last = "%s: token request (scope '%s') refused: %s" % (env, scope, e); print(last); continue
+            token = t["access_token"]
+            print("::add-mask::" + token)
+            try:      # proof that the token works before anyone is given it
+                ok = call(api + "/chapters/1", None, {"x-auth-token": token, "x-client-id": cid}, tries=2)
+                if (ok.get("chapter") or {}).get("id") != 1: raise RuntimeError("unexpected answer")
+            except Exception as e:
+                last = "%s: token given (scope '%s', granted '%s') but the content API refused it: %s" % (env, scope, t.get("scope"), e); print(last); continue
+            print("Quran Foundation: %s token works (scope '%s', %s s)" % (env, t.get("scope"), t.get("expires_in")))
+            return {"token": token, "clientId": cid, "exp": int(time.time()) + int(t.get("expires_in", 3600)) - 30, "api": api}
+    raise RuntimeError(last or "no answer")
 
 # The file is not published as readable text: it is scrambled (a stream cipher keyed by a phrase the app also has and
 # a fresh random salt each time), so opening the link shows nothing usable. This keeps the keys away from anyone who
